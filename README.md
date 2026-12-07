@@ -7,6 +7,18 @@ Mais de 15 anos unindo engenharia aplicada, operações críticas 24/7 e transfo
 
 ---
 
+## Campo solar
+
+Pontos brancos sobre grafite. O mouse puxa o campo como gravidade e os pontos voltam ao lugar. A paleta segue o sol de Teresina: noite, madrugada, amanhecer, manhã, sol pleno, tarde, entardecer.
+
+O README do GitHub não executa JavaScript, então o efeito vive numa página do próprio perfil:
+
+**[Abrir o campo solar](https://engrocha1.github.io/EngRocha1/)**
+
+O controle “Simular hora” percorre o dia sem esperar o relógio. Dois cliques nele volta para a hora real.
+
+---
+
 ## 🚀 Atuação Atual
 
 ### Product Owner — Hemocentros no Piauí (Hemopi 2.0 / SESAPI)
