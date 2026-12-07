@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tarcísio Dias da Rocha — Campo solar</title>
+<meta name="description" content="Campo gravitacional de pontos sobre grafite. O tom segue o sol de Teresina." />
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  .hud {
+    position: fixed; inset: 0; pointer-events: none;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: rgba(255,255,255,.88);
+  }
+  .frame {
+    position: absolute; inset: 16px;
+    border: 1px solid rgba(255,255,255,.14);
+    border-radius: 18px;
+  }
+  .top, .bottom {
+    position: absolute; left: 36px; right: 36px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 24px;
+  }
+  .top { top: 32px; }
+  .bottom { bottom: 28px; align-items: flex-end; }
+  .kicker {
+    margin: 0 0 6px;
+    font: 11px/1.2 ui-monospace, "Cascadia Mono", monospace;
+    letter-spacing: .28em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,.55);
+  }
+  h1 {
+    margin: 0;
+    font-weight: 560;
+    font-size: clamp(22px, 3vw, 40px);
+    letter-spacing: -.03em;
+  }
+  .role { margin: 6px 0 0; font-size: 14px; color: rgba(255,255,255,.72); }
+  .links { display: flex; gap: 10px; pointer-events: auto; }
+  .links a, .sim {
+    pointer-events: auto;
+    text-decoration: none;
+    color: inherit;
+    border: 1px solid rgba(255,255,255,.22);
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 12px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    background: rgba(8,10,14,.35);
+    backdrop-filter: blur(8px);
+  }
+  .links a:hover { background: rgba(255,255,255,.12); }
+  .meta {
+    font: 12px/1.5 ui-monospace, "Cascadia Mono", monospace;
+    color: rgba(255,255,255,.78);
+    text-align: right;
+  }
+  .meta strong { font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+  .sim {
+    margin-top: 10px;
+    display: flex; align-items: center; gap: 10px;
+    text-transform: none; letter-spacing: 0;
+  }
+  input[type="range"] { width: 140px; accent-color: #fff; }
+  @media (max-width: 720px) {
+    .top, .bottom { left: 22px; right: 22px; flex-direction: column; align-items: flex-start; }
+    .meta, .sim { text-align: left; }
+    .frame { inset: 10px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <div class="frame"></div>
+  <div class="top">
+    <div>
+      <p class="kicker">Campo solar · Teresina</p>
+      <h1>Tarcísio Dias da Rocha</h1>
+      <p class="role">Product Owner · Hemocentros no Piauí · LGPD na SESAPI</p>
+    </div>
+    <nav class="links">
+      <a href="https://github.com/EngRocha1">GitHub</a>
+      <a href="https://work3.com.br">work3</a>
+      <a href="https://www.linkedin.com/in/tarcisio-rocha">LinkedIn</a>
+    </nav>
+  </div>
+  <div class="bottom">
+    <p class="kicker" style="margin:0">Passe o mouse — os pontos cedem à gravidade e voltam ao lugar.</p>
+    <div class="meta">
+      <div><strong id="fase">—</strong></div>
+      <div id="hora">—</div>
+      <label class="sim">Simular hora
+        <input id="horaRange" type="range" min="0" max="24" step="0.05" value="12" />
+        <span id="horaSim">agora</span>
+      </label>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const faseEl = document.getElementById('fase');
+  const horaEl = document.getElementById('hora');
+  const range = document.getElementById('horaRange');
+  const horaSim = document.getElementById('horaSim');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const KEYS = [
+    { t: 0,    name: 'Noite',       a: [6, 7, 11],    b: [14, 16, 24],   dot: [206, 216, 232], glow: [80, 110, 170] },
+    { t: 4.5,  name: 'Madrugada',   a: [10, 12, 20],  b: [26, 22, 38],   dot: [214, 206, 228], glow: [110, 90, 160] },
+    { t: 6.1,  name: 'Amanhecer',   a: [26, 16, 28],  b: [132, 64, 46],  dot: [255, 226, 198], glow: [255, 138, 72] },
+    { t: 8.2,  name: 'Manhã',       a: [38, 44, 54],  b: [156, 132, 98], dot: [255, 246, 230], glow: [255, 198, 112] },
+    { t: 12,   name: 'Sol pleno',   a: [62, 68, 78],  b: [214, 198, 158],dot: [255, 255, 248], glow: [255, 228, 160] },
+    { t: 15.4, name: 'Tarde',       a: [46, 44, 56],  b: [176, 112, 64], dot: [255, 232, 204], glow: [255, 154, 70] },
+    { t: 17.7, name: 'Entardecer',  a: [20, 14, 36],  b: [118, 42, 86],  dot: [244, 206, 226], glow: [210, 78, 140] },
+    { t: 19.6, name: 'Anoitecer',   a: [8, 10, 18],   b: [20, 28, 52],   dot: [196, 210, 236], glow: [70, 108, 186] },
+    { t: 24,   name: 'Noite',       a: [6, 7, 11],    b: [14, 16, 24],   dot: [206, 216, 232], glow: [80, 110, 170] }
+  ];
+
+  let w = 0, h = 0, dpr = 1;
+  let dots = [];
+  let mx = -9999, my = -9999, active = false;
+  let manual = null;
+
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function mix(c0, c1, t) {
+    return [
+      lerp(c0[0], c1[0], t),
+      lerp(c0[1], c1[1], t),
+      lerp(c0[2], c1[2], t)
+    ];
+  }
+  function rgb(c, a) {
+    const r = Math.round(c[0]), g = Math.round(c[1]), b = Math.round(c[2]);
+    return a == null ? 'rgb(' + r + ',' + g + ',' + b + ')' : 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+  }
+
+  function horaLocal() {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Fortaleza',
+      hour: 'numeric', minute: 'numeric', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const hh = +parts.find(function (p) { return p.type === 'hour'; }).value;
+    const mm = +parts.find(function (p) { return p.type === 'minute'; }).value;
+    return hh + mm / 60;
+  }
+
+  function paleta(hour) {
+    let i = 0;
+    while (i < KEYS.length - 2 && hour >= KEYS[i + 1].t) i++;
+    const A = KEYS[i], B = KEYS[i + 1];
+    const t = (hour - A.t) / (B.t - A.t);
+    const s = t * t * (3 - 2 * t);
+    return {
+      name: s < 0.5 ? A.name : B.name,
+      a: mix(A.a, B.a, s),
+      b: mix(A.b, B.b, s),
+      dot: mix(A.dot, B.dot, s),
+      glow: mix(A.glow, B.glow, s),
+      hour: hour
+    };
+  }
+
+  function seed() {
+    dots = [];
+    const gap = Math.max(22, Math.min(34, Math.sqrt((w * h) / 1400)));
+    const cols = Math.ceil(w / gap) + 1;
+    const rows = Math.ceil(h / gap) + 1;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const hx = (x + 0.5) * gap + (Math.random() - 0.5) * gap * 0.35 - gap * 0.4;
+        const hy = (y + 0.5) * gap + (Math.random() - 0.5) * gap * 0.35 - gap * 0.4;
+        dots.push({
+          hx: hx, hy: hy, x: hx, y: hy, vx: 0, vy: 0,
+          r: 0.7 + Math.random() * 1.15,
+          tw: Math.random() * Math.PI * 2
+        });
+      }
+    }
+  }
+
+  function resize() {
+    dpr = Math.min(2, devicePixelRatio || 1);
+    w = innerWidth;
+    h = innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed();
+  }
+
+  function sunY(hour) {
+    const day = (hour - 6) / 12;
+    const arc = Math.sin(Math.max(0, Math.min(1, day)) * Math.PI);
+    return h * (0.92 - arc * 0.72);
+  }
+
+  function frame(now) {
+    const hour = manual == null ? horaLocal() : manual;
+    const p = paleta(hour);
+    faseEl.textContent = p.name;
+    const hh = Math.floor(hour) % 24;
+    const mm = Math.floor((hour % 1) * 60);
+    horaEl.textContent =
+      String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') +
+      (manual == null ? ' · agora em Teresina' : ' · simulação');
+
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, rgb(p.b));
+    g.addColorStop(1, rgb(p.a));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    const sy = sunY(hour);
+    const sun = ctx.createRadialGradient(w * 0.62, sy, 8, w * 0.62, sy, Math.max(w, h) * 0.55);
+    sun.addColorStop(0, rgb(p.glow, hour > 5.4 && hour < 18.6 ? 0.55 : 0.12));
+    sun.addColorStop(0.35, rgb(p.glow, 0.08));
+    sun.addColorStop(1, rgb(p.glow, 0));
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, w, h);
+
+    if (active) {
+      const well = ctx.createRadialGradient(mx, my, 0, mx, my, 180);
+      well.addColorStop(0, rgb(p.dot, 0.10));
+      well.addColorStop(1, rgb(p.dot, 0));
+      ctx.fillStyle = well;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const pull = reduced ? 0 : 0.62;
+    const radius = 168;
+    for (let i = 0; i < dots.length; i++) {
+      const d = dots[i];
+      if (active && !reduced) {
+        const dx = mx - d.x;
+        const dy = my - d.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        if (dist < radius) {
+          const n = 1 - dist / radius;
+          const f = n * n * pull;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          d.vx += nx * f;
+          d.vy += ny * f;
+          d.vx += -ny * f * 0.38;
+          d.vy += nx * f * 0.38;
+        }
+      }
+      d.vx += (d.hx - d.x) * 0.028;
+      d.vy += (d.hy - d.y) * 0.028;
+      d.vx *= 0.86;
+      d.vy *= 0.86;
+      d.x += d.vx;
+      d.y += d.vy;
+      const twinkle = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(now * 0.0012 + d.tw));
+      ctx.fillStyle = rgb(p.dot, 0.35 + 0.55 * twinkle);
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('pointermove', function (e) {
+    mx = e.clientX; my = e.clientY; active = true;
+  });
+  addEventListener('pointerleave', function () { active = false; });
+  addEventListener('blur', function () { active = false; });
+  addEventListener('resize', resize);
+
+  range.addEventListener('input', function () {
+    manual = +range.value;
+    horaSim.textContent = manual.toFixed(1) + 'h';
+  });
+  range.addEventListener('dblclick', function () {
+    manual = null;
+    horaSim.textContent = 'agora';
+  });
+  horaSim.addEventListener('click', function () {
+    manual = null;
+    horaSim.textContent = 'agora';
+  });
+  horaSim.style.cursor = 'pointer';
+
+  resize();
+  const nowH = horaLocal();
+  range.value = String(nowH);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
